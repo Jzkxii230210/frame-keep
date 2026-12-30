@@ -5,8 +5,6 @@
 import { router } from '@kit.ArkUI';
 import { promptAction } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
-import { image } from '@kit.ImageKit';
-import { fileIo as fs } from '@kit.CoreFileKit';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { fileUri } from '@kit.CoreFileKit';
@@ -19,6 +17,7 @@ import {
   TemplateStyle,
   getTemplateById
 } from '../../common/TemplateTypes';
+import { FileUtil } from '../../common/utils/FileUtil';
 import { MediaExportUtil } from '../../common/utils/MediaExportUtil';
 
 @Entry
@@ -94,34 +93,28 @@ struct CardEdit {
         return
       }
 
-      // 2. 将 PixelMap 打包为 JPEG
-      const imagePacker = image.createImagePacker()
-      const packOpts: image.PackingOption = {
-        format: 'image/jpeg',
-        quality: 95
+      // 2. 将截图保存为临时 JPEG 文件
+      const fileName: string = 'card_share_' + Date.now() + '.jpg'
+      let tempFilePath: string
+      try {
+        const context = getContext(this) as common.UIAbilityContext
+        tempFilePath = context.cacheDir + '/' + fileName
+        await FileUtil.writeJpeg(tempFilePath, pixelMap, 95)
+      } finally {
+        await pixelMap.release()
       }
-      const arrayBuffer = await imagePacker.packing(pixelMap, packOpts)
 
-      // 3. 保存到临时文件
-      const context = getContext(this) as common.UIAbilityContext
-      const fileName = 'card_share_' + Date.now() + '.jpg'
-      const tempFilePath = context.cacheDir + '/' + fileName
-      
-      const file = fs.openSync(tempFilePath, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY)
-      fs.writeSync(file.fd, arrayBuffer)
-      fs.closeSync(file)
-
-      // 4. 获取文件 URI
+      // 3. 获取文件 URI
       const uri = fileUri.getUriFromPath(tempFilePath)
 
-      // 5. 创建分享数据
+      // 4. 创建分享数据
       const shareData: systemShare.SharedData = new systemShare.SharedData({
         utd: utd.UniformDataType.IMAGE,
         uri: uri,
         title: fileName
       })
 
-      // 6. 调起系统分享面板
+      // 5. 调起系统分享面板
       const controller: systemShare.ShareController = new systemShare.ShareController(shareData)
       const uiContext = this.getUIContext()
       const abilityContext = uiContext.getHostContext() as common.UIAbilityContext
