@@ -63,6 +63,25 @@ export class FileUtil {
     }
   }
 
+  // 调用方负责释放传入的 PixelMap
+  static async writeJpeg(path: string, bitmap: image.PixelMap, quality: number): Promise<void> {
+    const packer: image.ImagePacker = image.createImagePacker()
+    const options: image.PackingOption = { format: 'image/jpeg', quality: quality }
+    let buffer: ArrayBuffer
+    try {
+      buffer = await packer.packing(bitmap, options)
+    } finally {
+      await packer.release()
+    }
+
+    const file: fs.File = await fs.open(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY)
+    try {
+      await fs.write(file.fd, buffer)
+    } finally {
+      await fs.close(file)
+    }
+  }
+
   /**
    * 将相册图片复制到应用私有目录
    * @param sourceUri 相册 URI（如 file:// 或 datashare://）
@@ -84,27 +103,16 @@ export class FileUtil {
       // 使用 ImagePacker 将图片解码后重新编码保存
       // 这样可以处理各种 URI 格式（file://, datashare://）
       const imageSource = image.createImageSource(sourceUri)
-      const bitmap = await imageSource.createPixelMap()
-      
-      // 创建 ImagePacker
-      const imagePackerApi = image.createImagePacker()
-      const packOpts: image.PackingOption = {
-        format: 'image/jpeg',
-        quality: 90
+      try {
+        const bitmap: image.PixelMap = await imageSource.createPixelMap()
+        try {
+          await FileUtil.writeJpeg(destPath, bitmap, 90)
+        } finally {
+          await bitmap.release()
+        }
+      } finally {
+        await imageSource.release()
       }
-      
-      // 打包图片为 ArrayBuffer
-      const arrayBuffer = await imagePackerApi.packing(bitmap, packOpts)
-      
-      // 写入文件
-      const destFile = fs.openSync(destPath, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY)
-      fs.writeSync(destFile.fd, arrayBuffer)
-      fs.closeSync(destFile)
-      
-      // 释放资源
-      imagePackerApi.release()
-      bitmap.release()
-      imageSource.release()
 
       // 返回相对路径（用于存储和加载）
       const relativePath = `${this.MEDIA_DIR}/${fileName}`
